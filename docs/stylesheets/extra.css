@@ -1,0 +1,14 @@
+:root {
+  --md-primary-fg-color: #2088ff;
+  --md-primary-fg-color--light: #2088ffcc;
+  --md-primary-fg-color--dark: #2088ff;
+  --md-accent-fg-color: #2088ff;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-accent-fg-color: #2088ff;
+}
+
+.md-typeset .grid.cards > ul > li {
+  border-top: 3px solid var(--md-primary-fg-color);
+}

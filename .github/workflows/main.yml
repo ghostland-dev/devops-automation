@@ -1,129 +1,99 @@
 name: CI/CD
 
-run-name: ${{ github.actor }} is running CI/CD
-
 on:
   push:
-    branches:
-      - main
-      - develop
+    branches: [main, develop]
+  pull_request:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  IMAGE_NAME: ghcr.io/${{ github.repository }}
+
+permissions:
+  contents: read
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+
   dependency-audit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: npm audit --audit-level=high
+      - run: npm audit --omit=dev --audit-level=high
 
-  codeql-analysis:
+  codeql:
     runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: read
       security-events: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@v2
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v2
-
-  build:
-    needs: codeql-analysis
-    runs-on: ubuntu-latest
-    steps:
       - uses: actions/checkout@v4
-      - name: Create .env file
-        run: |
-          echo "DB_HOST=${{ secrets.DB_HOST }}" >> .env
-          echo "DB_USER=${{ secrets.DB_USER }}" >> .env
-          echo "DB_PASSWORD=${{ secrets.DB_PASSWORD }}" >> .env
-          echo "DB_DATABASE=${{ secrets.DB_DATABASE }}" >> .env
-      - name: Build and Start Containers
-        run: docker compose up -d --build
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: javascript
+      - uses: github/codeql-action/analyze@v3
 
   test:
-    needs: build
+    needs: [lint]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Docker Compose
+      # Throwaway credentials for the CI database only.
+      - name: Create .env
         run: |
-          echo "DB_DATABASE=${{ secrets.DB_DATABASE }}" >> .env
-          echo "DB_USER=${{ secrets.DB_USER }}" >> .env
-          echo "DB_PASSWORD=${{ secrets.DB_PASSWORD }}" >> .env
-          echo "DB_HOST=${{ secrets.DB_HOST }}" >> .env
+          cat > .env <<ENV
+          DB_HOST=mariadb
+          DB_PORT=3306
+          DB_DATABASE=app
+          DB_USER=app
+          DB_PASSWORD=ci-$(openssl rand -hex 12)
+          UID=$(id -u)
+          GID=$(id -g)
+          ENV
+      - name: Start the stack
+        run: docker compose up -d --build --wait mariadb express
+      - name: Wait for the API
+        run: curl -fsS --retry 40 --retry-all-errors --retry-delay 3 http://localhost:3000/health
+      - name: Run tests
+        run: docker compose exec -T -e NODE_ENV=test express npm test
+      - name: Logs
+        if: always()
+        run: docker compose logs express mariadb
 
-      - run: docker compose -f ./compose-docker.yml  up -d --build
-      - run: sleep 10
-      - run: docker compose logs express
-      - run: docker compose exec express npm run test
-
-  deploy-prod:
-    needs: test
-    environment:
-      name: production
-      url: http://54.37.40.147
+  publish:
+    needs: [test, dependency-audit, codeql]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
     permissions:
       contents: read
       packages: write
+    environment:
+      name: ${{ github.ref_name == 'main' && 'production' || 'development' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
+      - uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata (tags, labels) for Docker
-        id: meta
+      - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/node_express
-
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-
-  deploy-dev:
-    needs: test
-    runs-on: ubuntu-latest
-    environment:
-      name: development
-      url: http://54.37.40.147
-    if: github.ref == 'refs/heads/develop'
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata (tags, labels) for Docker
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/node_express
-
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v5
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=sha,prefix=sha-
+      - uses: docker/build-push-action@v6
         with:
           context: .
           push: true

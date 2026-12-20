@@ -1,29 +1,24 @@
-FROM node:21.5.0-alpine3.19  as build
+# syntax=docker/dockerfile:1
 
-COPY . /app/
-
+# Dependencies stage: install production dependencies only.
+FROM node:22-alpine AS deps
 WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
 
-RUN npm ci
-
-
-FROM node:21.5.0-alpine3.19 as production
-
-LABEL org.opencontainers.image.source=https://github.com/alexispet/final-test-Ismail-Mouyahada
-
+# Production stage: application code and runtime dependencies, non-root.
+FROM node:22-alpine AS production
+LABEL org.opencontainers.image.source=https://github.com/ghostland-dev/devops-automation
+LABEL org.opencontainers.image.description="Express + MariaDB API used to demonstrate a full CI/CD pipeline"
+LABEL org.opencontainers.image.licenses=MIT
+ENV NODE_ENV=production
 WORKDIR /app
-
-COPY --from=build /app/package.json .
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/  .
-
-
-EXPOSE 3000
-
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json app.js ./
+COPY database ./database
 COPY docker/express/docker-entrypoint.sh /usr/local/bin/docker-entrypoint
-
 RUN chmod +x /usr/local/bin/docker-entrypoint
-
+USER node
+EXPOSE 3000
 ENTRYPOINT ["docker-entrypoint"]
-
 CMD ["npm", "run", "start"]
