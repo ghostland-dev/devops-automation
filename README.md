@@ -1,83 +1,91 @@
- 
-**Master-DevOps-Automation-App**
+# DevOps Automation
 
-**Overview:**
-The Master-DevOps-Automation-App is a cutting-edge application designed to streamline and automate DevOps processes. Utilizing continuous integration and continuous deployment (CI/CD) practices, this app integrates powerful tools such as Docker, GitHub Actions, Ansible, Snyk, and ESLint. It provides a comprehensive solution for automating builds, deployments, security scans, and code quality checks, enhancing efficiency and reliability in the software development lifecycle.
+[![CI/CD](https://github.com/ghostland-dev/devops-automation/actions/workflows/main.yml/badge.svg)](https://github.com/ghostland-dev/devops-automation/actions/workflows/main.yml)
+[![Docs](https://github.com/ghostland-dev/devops-automation/actions/workflows/pages.yml/badge.svg)](https://ghostland-dev.github.io/devops-automation/)
+[![Node.js](https://img.shields.io/badge/Node.js-22-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Features:**
+A small Express + MariaDB API, shipped through a complete CI/CD pipeline. The application is deliberately simple; the point is everything around it: containers, automated checks, integration tests, image publishing and automatic deployment.
 
-1. **CI/CD Pipeline Management:**
-   - Automated build and deployment pipelines using GitHub Actions.
-   - Integration with Docker for containerized application builds and deployments.
-   - Customizable workflows to suit different project requirements.
-   - Real-time monitoring and notifications for pipeline status and issues.
+**Documentation:** https://ghostland-dev.github.io/devops-automation/
 
-2. **Infrastructure as Code (IaC):**
-   - Infrastructure provisioning and management using Ansible.
-   - Automated configuration management and orchestration.
-   - Support for multi-cloud and hybrid cloud environments.
-   - Version control for infrastructure code to ensure consistency and reproducibility.
+## What it demonstrates
 
-3. **Containerization with Docker:**
-   - Dockerfile creation and management for building container images.
-   - Docker Compose support for defining and running multi-container applications.
-   - Container registry integration for storing and retrieving Docker images.
-   - Automated container deployment and scaling.
+| Area | Implementation |
+|------|----------------|
+| Containers | Multi-stage `Dockerfile`, production-only dependencies, non-root user |
+| Local development | `compose.yml` with live-mounted source, MariaDB 11.4 and Adminer |
+| Database bootstrap | Entrypoint runs an idempotent schema and seed script, waiting for the database |
+| Code quality | ESLint locally and in CI |
+| Security | `npm audit`, GitHub CodeQL and Dependabot (npm, Docker, Actions) |
+| Testing | Mocha + Supertest integration tests against a real MariaDB in CI |
+| Delivery | Images pushed to GitHub Container Registry, tagged by branch and commit |
+| Deployment | `compose.prod.yml` (port 80) and `compose.dev.yml` (port 3001), updated by Watchtower |
+| Secrets | Credentials come from the environment; nothing sensitive is committed |
 
-4. **Security and Vulnerability Management:**
-   - Integration with Snyk for continuous security monitoring and vulnerability scanning.
-   - Automated detection and remediation of security issues in dependencies.
-   - Security policies and compliance checks integrated into the CI/CD pipeline.
-   - Detailed reports and alerts for identified vulnerabilities.
+## Quick start
 
-5. **Code Quality and Linting:**
-   - ESLint integration for automated code quality checks and linting.
-   - Configurable rules and standards to enforce coding best practices.
-   - Real-time feedback and error detection in code editors and during builds.
-   - Reports and dashboards for tracking code quality over time.
+```bash
+git clone https://github.com/ghostland-dev/devops-automation.git
+cd devops-automation
+cp .env.example .env
+docker compose up --build
+```
 
-6. **Collaboration and Version Control:**
-   - GitHub integration for source code management and version control.
-   - Pull request workflows with automated testing and code reviews.
-   - Collaboration tools for team communication and issue tracking.
-   - Branch protection rules and merge strategies to maintain code integrity.
+| URL | Service |
+|-----|---------|
+| http://localhost:3000 | API |
+| http://localhost:3000/health | Health check (API and database) |
+| http://localhost:3000/post | Sample data |
+| http://localhost:8081 | Adminer |
 
-7. **Monitoring and Logging:**
-   - Real-time monitoring of applications and infrastructure.
-   - Centralized logging for troubleshooting and performance analysis.
-   - Integration with popular monitoring tools like Prometheus, Grafana, and ELK stack.
-   - Alerts and notifications for critical events and performance issues.
+Run the tests and the linter:
 
-8. **Scalability and Performance:**
-   - Scalable architecture to handle growing workloads and teams.
-   - Performance optimization for build and deployment processes.
-   - Load balancing and auto-scaling for deployed applications.
-   - High availability and disaster recovery configurations.
+```bash
+docker compose exec -e NODE_ENV=test express npm test
+npm run lint
+```
 
-9. **Documentation and Support:**
-   - Comprehensive documentation for setup, configuration, and usage.
-   - Tutorials and best practices for DevOps automation.
-   - Community support and forums for troubleshooting and knowledge sharing.
-   - Professional support options for enterprise users.
+## Pipeline
 
-**Target Audience:**
-- Development and operations teams looking to automate their CI/CD pipelines.
-- Organizations aiming to implement DevOps practices and improve deployment efficiency.
-- Security-conscious teams needing continuous monitoring and vulnerability management.
-- Development teams seeking to enforce coding standards and improve code quality.
+```mermaid
+flowchart LR
+    push[Push or PR] --> lint[ESLint]
+    push --> audit[npm audit]
+    push --> codeql[CodeQL]
+    lint --> test[Integration tests<br/>Docker Compose + MariaDB]
+    test --> publish[Build and push image<br/>ghcr.io]
+    audit --> publish
+    codeql --> publish
+    publish --> wt[Watchtower redeploys<br/>on the server]
+```
 
-**Technical Specifications:**
-- Built with modern technologies to ensure reliability and performance.
-- Integration with popular cloud providers (AWS, Azure, GCP) for deployment flexibility.
-- RESTful API for extensibility and custom integrations.
-- Secure authentication and authorization mechanisms.
+See [CI/CD pipeline](https://ghostland-dev.github.io/devops-automation/pipeline/) for the details of each job.
 
-**Conclusion:**
-The Master-DevOps-Automation-App is a comprehensive solution designed to automate and optimize DevOps processes. By integrating leading tools and practices, it empowers teams to build, deploy, and maintain applications with greater efficiency, security, and reliability. Whether you're a startup or an enterprise, this app provides the essential features and flexibility needed to succeed in a fast-paced development environment.
+## Project structure
+
+```text
+app.js                        Express API (/, /health, /post)
+database/init-db.js           schema and sample data, safe to run many times
+docker/express/               container entrypoint
+tests/                        Mocha + Supertest integration tests
+compose.yml                   local development stack
+compose.prod.yml              production on the server (port 80, Watchtower)
+compose.dev.yml               development environment on the server (port 3001)
+.github/workflows/main.yml    CI/CD pipeline
+.github/dependabot.yml        dependency updates
+docs/                         documentation site (MkDocs Material)
+```
+
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+Released under the [MIT License](LICENSE).
 
 ## Author
 
-**Ismail.M**, Software Engineer & DevOps
-
-- GitHub: [@ghostland-dev](https://github.com/ghostland-dev)
-- Website: [ismail-mouyahada.com](https://www.ismail-mouyahada.com)
+**Ismail Mouyahada**, Software Engineer and DevSecOps
+[GitHub](https://github.com/ghostland-dev) · [LinkedIn](https://www.linkedin.com/in/ismail-mouyahada/) · [Website](https://www.ismail-mouyahada.com)
